@@ -2,39 +2,51 @@
 <html lang="de">
 <head>
 <meta charset="utf-8">
+<!-- Mobile Ansicht; viewport-fit=cover sorgt dafür, dass die App auch hinter Notch/Home-Balken sauber aussieht -->
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<!-- Beim Hinzufügen zum Home-Bildschirm startet die Seite wie eine eigene App -->
 <meta name="apple-mobile-web-app-capable" content="yes">
 <title>Stillen</title>
 <style>
+/* ---------- Farben (hell) und Abstände zur iPhone-Notch ---------- */
 :root{--bg:#fdf3ef;--card:#fff;--ink:#3b2a2e;--mut:#8f7a7f;--ac:#e07a8f;--ac2:#f4b9a6;--ln:#f0dcd6;--ok:#6bb38a;
 box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+/* ---------- Farben im Dunkelmodus des iPhones ---------- */
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#1e1619;--card:#2a2024;--ink:#f6e9ec;--mut:#b09aa0;--ln:#3d2e33;--ac:#ee8fa3;--ac2:#c9806e}}
 :root[data-theme="dark"]{--bg:#1e1619;--card:#2a2024;--ink:#f6e9ec;--mut:#b09aa0;--ln:#3d2e33;--ac:#ee8fa3;--ac2:#c9806e}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html{color-scheme:light dark}
+/* Grundlayout: schmale Spalte, auf dem iPhone füllt sie die Breite */
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 -apple-system,BlinkMacSystemFont,"Helvetica Neue",sans-serif;max-width:480px;margin:0 auto;padding:16px 16px 40px}
 h1{font-size:26px;margin:8px 4px 16px;display:flex;justify-content:space-between;align-items:center}
 h1 small{font-size:13px;font-weight:500;color:var(--mut)}
+/* Weiße abgerundete Karte, wird für alle Bereiche benutzt */
 .card{background:var(--card);border-radius:24px;padding:20px;margin-bottom:16px;box-shadow:0 4px 18px rgba(224,122,143,.12)}
 button{font:inherit;border:0;cursor:pointer;color:inherit}
+/* Großer Start-Button (rosa Verlauf) und Beenden-Button (grün) */
 .big{width:100%;padding:20px;border-radius:20px;font-size:20px;font-weight:700;color:#fff;background:linear-gradient(135deg,var(--ac),var(--ac2));box-shadow:0 6px 16px rgba(224,122,143,.35)}
 .big.stop{background:linear-gradient(135deg,#6bb38a,#4f9a77)}
+/* Umschalter "Links / Rechts" vor dem Start */
 .seg{display:flex;background:var(--bg);border-radius:14px;padding:4px;margin:0 0 16px}
 .seg button{flex:1;padding:10px;border-radius:11px;background:transparent;color:var(--mut);font-weight:600}
 .seg button.on{background:var(--card);color:var(--ac);box-shadow:0 1px 4px rgba(0,0,0,.12)}
+/* Kleine Überschrift in Großbuchstaben */
 .lbl{font-size:13px;color:var(--mut);margin:0 0 8px;text-transform:uppercase;letter-spacing:.05em}
+/* Die zwei Countdown-Ringe nebeneinander */
 .rings{display:flex;gap:12px;margin:8px 0 18px}
 .ring{flex:1;text-align:center;background:var(--bg);border-radius:20px;padding:12px 6px;border:2px solid transparent}
-.ring.act{border-color:var(--ac)}
+.ring.act{border-color:var(--ac)}              /* aktive Seite bekommt einen rosa Rahmen */
 .ring svg{width:100%;max-width:130px}
 .ring .t{font-size:22px;font-weight:700;font-variant-numeric:tabular-nums}
 .ring .s{font-size:13px;color:var(--mut)}
 .ring.over .t{color:var(--ok)}
 .info{text-align:center;color:var(--mut);margin:0 0 14px}
+/* Einstellung "Dauer pro Seite" mit Minus/Plus */
 .set{display:flex;align-items:center;justify-content:space-between}
 .step{display:flex;align-items:center;gap:14px}
 .step button{width:40px;height:40px;border-radius:50%;background:var(--bg);font-size:22px;font-weight:700;color:var(--ac)}
 .step b{min-width:64px;text-align:center;font-size:18px}
+/* Historien-Tabelle (scrollt seitlich, falls sie zu breit wird) */
 .wrap{overflow-x:auto}
 table{width:100%;border-collapse:collapse;font-size:15px}
 th{font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--mut);text-align:left;padding:6px 6px;border-bottom:1px solid var(--ln)}
@@ -42,17 +54,24 @@ td{padding:10px 6px;border-bottom:1px solid var(--ln);font-variant-numeric:tabul
 tr:last-child td{border-bottom:0}
 td .x{background:none;color:var(--mut);font-size:18px;padding:0 4px}
 .empty{color:var(--mut);text-align:center;padding:12px}
+/* Karte "Letztes Stillen vor ..." (anfangs unsichtbar, siehe Funktion ago()) */
 .ago{display:none;text-align:center;background:var(--card);border-radius:20px;padding:14px;margin-bottom:16px;box-shadow:0 4px 18px rgba(224,122,143,.12)}
 .ago b{display:block;font-size:26px;color:var(--ac);font-variant-numeric:tabular-nums}
 .ago span{display:block;font-size:13px;color:var(--mut)}
+/* Kleine Versionsangabe ganz unten, damit man sieht, ob die neue Datei geladen ist */
+.ver{text-align:center;font-size:12px;color:var(--mut);margin:8px 0 0}
 </style>
 </head>
 <body>
 <h1>🤱 Stillen <small id="today"></small></h1>
 
+<!-- Zeit seit dem Start des letzten Stillens (wird per JavaScript gefüllt) -->
 <div class="ago" id="ago"></div>
+
+<!-- Hauptbereich: Startbutton ODER Countdown-Ringe, je nachdem ob gerade gestillt wird -->
 <div class="card" id="main"></div>
 
+<!-- Einstellung: Dauer pro Brustseite in Minuten -->
 <div class="card">
   <div class="set">
     <div><div style="font-weight:600">Dauer pro Seite</div><div class="lbl" style="margin:0;text-transform:none;letter-spacing:0">einstellbar</div></div>
@@ -60,80 +79,116 @@ td .x{background:none;color:var(--mut);font-size:18px;padding:0 4px}
   </div>
 </div>
 
+<!-- Historie als Tabelle (Zeilen werden per JavaScript eingefügt) -->
 <div class="card">
   <p class="lbl">Historie</p>
   <div class="wrap"><table><thead><tr><th>Datum</th><th>Start</th><th>Ende</th><th>Dauer</th><th>L / R</th><th></th></tr></thead><tbody id="hist"></tbody></table></div>
 </div>
 
-<script>
-var K='stillen_v1', S={dur:10,hist:[],sess:null,first:'L'};
-try{var raw=localStorage.getItem(K);if(raw){S=Object.assign(S,JSON.parse(raw))}}catch(e){}
-function save(){try{localStorage.setItem(K,JSON.stringify(S))}catch(e){}}
-var $=function(i){return document.getElementById(i)};
-var pad=function(n){return String(n).padStart(2,'0')};
-var hm=function(t){var d=new Date(t);return pad(d.getHours())+':'+pad(d.getMinutes())};
-var dt=function(t){var d=new Date(t);return pad(d.getDate())+'.'+pad(d.getMonth()+1)+'.'+String(d.getFullYear()).slice(2)};
-var mmss=function(ms){var s=Math.round(Math.abs(ms)/1000);return pad(Math.floor(s/60))+':'+pad(s%60)};
-var mins=function(ms){return Math.round(ms/60000)};
-var NAME={L:'Links',R:'Rechts'}, C=2*Math.PI*52, alerted={};
+<p class="ver">Version 3</p>
 
+<script>
+/* ===== Speicher =====
+   Alle Daten liegen im Browser des iPhones (localStorage), nicht auf einem Server.
+   S.dur   = Dauer pro Seite in Minuten
+   S.hist  = Liste fertiger Stillmahlzeiten, die neueste steht vorne
+   S.sess  = laufende Mahlzeit (oder null, wenn gerade nicht gestillt wird)
+   S.first = Seite, mit der als Nächstes begonnen wird ('L' oder 'R') */
+var K='stillen_v1', S={dur:10,hist:[],sess:null,first:'L'};
+try{var raw=localStorage.getItem(K);if(raw){S=Object.assign(S,JSON.parse(raw))}}catch(e){}   // gespeicherte Daten laden
+function save(){try{localStorage.setItem(K,JSON.stringify(S))}catch(e){}}                     // Daten speichern
+
+/* ===== Kleine Hilfsfunktionen ===== */
+var $=function(i){return document.getElementById(i)};                                         // Element per ID holen
+var pad=function(n){return String(n).padStart(2,'0')};                                        // 5 -> "05"
+var hm=function(t){var d=new Date(t);return pad(d.getHours())+':'+pad(d.getMinutes())};       // Uhrzeit "14:30"
+var dt=function(t){var d=new Date(t);return pad(d.getDate())+'.'+pad(d.getMonth()+1)+'.'+String(d.getFullYear()).slice(2)}; // Datum "29.11.26"
+var mmss=function(ms){var s=Math.round(Math.abs(ms)/1000);return pad(Math.floor(s/60))+':'+pad(s%60)}; // Millisekunden -> "09:30"
+var mins=function(ms){return Math.round(ms/60000)};                                           // Millisekunden -> ganze Minuten
+var NAME={L:'Links',R:'Rechts'}, C=2*Math.PI*52, alerted={};                                  // C = Umfang des Rings, alerted merkt sich schon gespielte Töne
+
+// Nächste Mahlzeit beginnt mit der Seite, die beim letzten Mal NICHT zuerst dran war
 if(S.hist.length){S.first=S.hist[0].first==='L'?'R':'L'}
 
-function ago(){var el=$('ago');if(!S.hist.length){el.style.display='none';return}
+/* ===== Anzeige "Letztes Stillen begonnen vor ..." =====
+   Rechnet vom START des letzten Stillens aus.
+   Läuft gerade ein Stillen, wird der Abstand bis zu dessen Start angezeigt (bleibt dann fest). */
+function ago(){var el=$('ago');if(!S.hist.length){el.style.display='none';return}             // ohne Eintrag: Karte ausblenden
   var l=S.hist[0],ref=S.sess?S.sess.start:Date.now(),ms=Math.max(0,ref-l.start),m=Math.floor(ms/60000),h=Math.floor(m/60);
-  var t=m<1?'unter 1 Min':h<1?m+' Min':h+' Std '+pad(m%60)+' Min';
+  var t=m<1?'unter 1 Min':h<1?m+' Min':h+' Std '+pad(m%60)+' Min';                            // Text: "35 Min" oder "2 Std 15 Min"
   el.style.display='block';
   el.innerHTML='<span>'+(S.sess?'Abstand zum letzten Stillen':'Letztes Stillen begonnen vor')+'</span><b>'+t+'</b><span>Start um '+hm(l.start)+' Uhr</span>'}
+
+/* ===== Verbrauchte Zeit einer Seite =====
+   Gespeicherte Zeit + (falls diese Seite gerade läuft) die Zeit seit dem letzten Wechsel.
+   Weil mit Zeitstempeln gerechnet wird, läuft der Timer auch bei gesperrtem Display korrekt weiter. */
 function spent(side){var s=S.sess,e=s.el[side];if(s.act===side)e+=Date.now()-s.since;return e}
+
+/* ===== Signalton, wenn die Zeit einer Seite um ist ===== */
 function beep(){try{var a=new (window.AudioContext||window.webkitAudioContext)(),o=a.createOscillator(),g=a.createGain();o.connect(g);g.connect(a.destination);o.frequency.value=880;g.gain.value=.25;o.start();o.stop(a.currentTime+.5)}catch(e){}}
 
+/* ===== Ein Countdown-Ring für eine Seite (Links oder Rechts) ===== */
 function ring(side){
-  var s=S.sess,tot=S.dur*60000,left=tot-spent(side),p=Math.max(0,Math.min(1,left/tot));
-  var act=s.act===side,over=left<=0;
+  var s=S.sess,tot=S.dur*60000,left=tot-spent(side),p=Math.max(0,Math.min(1,left/tot));     // left = Restzeit, p = Anteil 0..1 für den Kreis
+  var act=s.act===side,over=left<=0;                                                          // act = läuft gerade, over = Zeit überschritten
   return '<div class="ring'+(act?' act':'')+(over?' over':'')+'" data-side="'+side+'">'+
   '<div class="lbl" style="margin-bottom:4px">'+NAME[side]+'</div>'+
-  '<svg viewBox="0 0 120 120"><circle cx="60" cy="60" r="52" fill="none" stroke="var(--ln)" stroke-width="10"/>'+
-  '<circle cx="60" cy="60" r="52" fill="none" stroke="'+(over?'var(--ok)':'var(--ac)')+'" stroke-width="10" stroke-linecap="round" stroke-dasharray="'+C+'" stroke-dashoffset="'+(C*(1-p))+'" transform="rotate(-90 60 60)"/>'+
-  '<text x="60" y="68" text-anchor="middle" font-size="22" font-weight="700" fill="var(--ink)">'+(over?'+':'')+mmss(left)+'</text></svg>'+
+  '<svg viewBox="0 0 120 120"><circle cx="60" cy="60" r="52" fill="none" stroke="var(--ln)" stroke-width="10"/>'+   // grauer Hintergrundkreis
+  '<circle cx="60" cy="60" r="52" fill="none" stroke="'+(over?'var(--ok)':'var(--ac)')+'" stroke-width="10" stroke-linecap="round" stroke-dasharray="'+C+'" stroke-dashoffset="'+(C*(1-p))+'" transform="rotate(-90 60 60)"/>'+ // farbiger Fortschrittskreis
+  '<text x="60" y="68" text-anchor="middle" font-size="22" font-weight="700" fill="var(--ink)">'+(over?'+':'')+mmss(left)+'</text></svg>'+  // Restzeit in der Mitte, "+" wenn überzogen
   '<div class="s">'+(act?'läuft …':over?'fertig ✓':'tippen zum Wechseln')+'</div></div>';
 }
 
+/* ===== Gesamte Anzeige neu zeichnen ===== */
 function render(){
   var m=$('main'),s=S.sess;
-  $('today').textContent=dt(Date.now());
-  $('dv').textContent=S.dur+' Min';
+  $('today').textContent=dt(Date.now());                                                      // heutiges Datum oben rechts
+  $('dv').textContent=S.dur+' Min';                                                           // eingestellte Dauer anzeigen
   if(!s){
+    // Kein Stillen aktiv: Seitenwahl und Startbutton zeigen
     m.innerHTML='<p class="lbl">Beginnen mit</p><div class="seg"><button data-f="L" class="'+(S.first==='L'?'on':'')+'">Links</button><button data-f="R" class="'+(S.first==='R'?'on':'')+'">Rechts</button></div>'+
     '<button class="big" id="go">▶ Stillen starten</button>';
   }else{
-    var tot=mins(spent('L')+spent('R'));
-    var done=(spent(s.act)>=S.dur*60000);
+    // Stillen läuft: Startzeit, beide Ringe und Beenden-Button zeigen
+    var done=(spent(s.act)>=S.dur*60000);                                                     // Zeit der aktiven Seite um?
     m.innerHTML='<p class="info">Gestartet um <b>'+hm(s.start)+'</b> · '+mmss(spent('L')+spent('R'))+' gesamt</p>'+
     '<div class="rings">'+ring('L')+ring('R')+'</div>'+
     (done?'<p class="info" style="color:var(--ac);font-weight:600">Zeit für '+NAME[s.act]+' ist um – Seite wechseln?</p>':'')+
     '<button class="big stop" id="end">■ Stillen beenden</button>';
+    // Ton und Vibration genau einmal pro Seite abspielen (Vibration geht auf dem iPhone-Safari nicht)
     if(done&&!alerted[s.start+s.act]){alerted[s.start+s.act]=1;beep();try{navigator.vibrate&&navigator.vibrate(300)}catch(e){}}
   }
+  // Historien-Tabelle füllen
   var h=$('hist');
   h.innerHTML=S.hist.length?S.hist.map(function(e,i){
     return '<tr><td>'+dt(e.start)+'</td><td>'+hm(e.start)+'</td><td>'+hm(e.end)+'</td><td>'+mins(e.l+e.r)+' Min</td><td>'+mins(e.l)+' / '+mins(e.r)+'</td><td><button class="x" data-del="'+i+'" aria-label="löschen">×</button></td></tr>'}).join(''):
     '<tr><td colspan="6" class="empty">Noch keine Einträge</td></tr>';
-  ago();
+  ago();                                                                                      // Karte "Letztes Stillen" aktualisieren
 }
 
+/* ===== Alle Klicks an einer Stelle behandeln ===== */
 document.addEventListener('click',function(ev){
   var t=ev.target.closest('button,.ring');if(!t)return;
+  // Start: neue Mahlzeit anlegen, Zeitstempel der Startzeit merken
   if(t.id==='go'){S.sess={start:Date.now(),act:S.first,since:Date.now(),el:{L:0,R:0},first:S.first};save();render();return}
+  // Seite für den Beginn wählen (Links/Rechts)
   if(t.dataset&&t.dataset.f){S.first=t.dataset.f;render();return}
+  // Tipp auf einen Ring: Seite wechseln und bisherige Zeit der alten Seite festhalten
   if(t.classList.contains('ring')&&S.sess){var n=t.dataset.side,s=S.sess;if(s.act!==n){s.el[s.act]+=Date.now()-s.since;s.act=n;s.since=Date.now();save();render()}return}
+  // Beenden: Eintrag vorne in die Historie einfügen, nächste Startseite umdrehen
   if(t.id==='end'){var s=S.sess;s.el[s.act]+=Date.now()-s.since;
     S.hist.unshift({start:s.start,end:Date.now(),l:s.el.L,r:s.el.R,first:s.first});S.first=s.first==='L'?'R':'L';S.sess=null;save();render();return}
+  // Dauer pro Seite ändern (1 bis 60 Minuten)
   if(t.id==='dm'){S.dur=Math.max(1,S.dur-1);save();render();return}
   if(t.id==='dp'){S.dur=Math.min(60,S.dur+1);save();render();return}
+  // Eintrag löschen (mit Rückfrage)
   if(t.dataset&&t.dataset.del!==undefined){if(confirm('Eintrag löschen?')){S.hist.splice(+t.dataset.del,1);save();render()}}
 });
+
+/* ===== Jede Sekunde aktualisieren =====
+   Beim Stillen wird alles neu gezeichnet, sonst nur die Karte "Letztes Stillen". */
 setInterval(function(){if(S.sess)render();else ago()},1000);
-render();
+render();   // erste Anzeige beim Öffnen der Seite
 </script>
 </body>
 </html>
