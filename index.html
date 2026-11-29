@@ -42,11 +42,15 @@ td{padding:10px 6px;border-bottom:1px solid var(--ln);font-variant-numeric:tabul
 tr:last-child td{border-bottom:0}
 td .x{background:none;color:var(--mut);font-size:18px;padding:0 4px}
 .empty{color:var(--mut);text-align:center;padding:12px}
+.ago{display:none;text-align:center;background:var(--card);border-radius:20px;padding:14px;margin-bottom:16px;box-shadow:0 4px 18px rgba(224,122,143,.12)}
+.ago b{display:block;font-size:26px;color:var(--ac);font-variant-numeric:tabular-nums}
+.ago span{display:block;font-size:13px;color:var(--mut)}
 </style>
 </head>
 <body>
 <h1>🤱 Stillen <small id="today"></small></h1>
 
+<div class="ago" id="ago"></div>
 <div class="card" id="main"></div>
 
 <div class="card">
@@ -75,6 +79,11 @@ var NAME={L:'Links',R:'Rechts'}, C=2*Math.PI*52, alerted={};
 
 if(S.hist.length){S.first=S.hist[0].first==='L'?'R':'L'}
 
+function ago(){var el=$('ago');if(!S.hist.length){el.style.display='none';return}
+  var l=S.hist[0],ref=S.sess?S.sess.start:Date.now(),ms=Math.max(0,ref-l.start),m=Math.floor(ms/60000),h=Math.floor(m/60);
+  var t=m<1?'unter 1 Min':h<1?m+' Min':h+' Std '+pad(m%60)+' Min';
+  el.style.display='block';
+  el.innerHTML='<span>'+(S.sess?'Abstand zum letzten Stillen':'Letztes Stillen begonnen vor')+'</span><b>'+t+'</b><span>Start um '+hm(l.start)+' Uhr</span>'}
 function spent(side){var s=S.sess,e=s.el[side];if(s.act===side)e+=Date.now()-s.since;return e}
 function beep(){try{var a=new (window.AudioContext||window.webkitAudioContext)(),o=a.createOscillator(),g=a.createGain();o.connect(g);g.connect(a.destination);o.frequency.value=880;g.gain.value=.25;o.start();o.stop(a.currentTime+.5)}catch(e){}}
 
@@ -109,6 +118,7 @@ function render(){
   h.innerHTML=S.hist.length?S.hist.map(function(e,i){
     return '<tr><td>'+dt(e.start)+'</td><td>'+hm(e.start)+'</td><td>'+hm(e.end)+'</td><td>'+mins(e.l+e.r)+' Min</td><td>'+mins(e.l)+' / '+mins(e.r)+'</td><td><button class="x" data-del="'+i+'" aria-label="löschen">×</button></td></tr>'}).join(''):
     '<tr><td colspan="6" class="empty">Noch keine Einträge</td></tr>';
+  ago();
 }
 
 document.addEventListener('click',function(ev){
@@ -122,7 +132,7 @@ document.addEventListener('click',function(ev){
   if(t.id==='dp'){S.dur=Math.min(60,S.dur+1);save();render();return}
   if(t.dataset&&t.dataset.del!==undefined){if(confirm('Eintrag löschen?')){S.hist.splice(+t.dataset.del,1);save();render()}}
 });
-setInterval(function(){if(S.sess)render()},1000);
+setInterval(function(){if(S.sess)render();else ago()},1000);
 render();
 </script>
 </body>
