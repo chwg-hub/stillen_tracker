@@ -26,6 +26,8 @@ button{font:inherit;border:0;cursor:pointer;color:inherit}
 /* Großer Start-Button (rosa Verlauf) und Beenden-Button (grün) */
 .big{width:100%;padding:20px;border-radius:20px;font-size:20px;font-weight:700;color:#fff;background:linear-gradient(135deg,var(--ac),var(--ac2));box-shadow:0 6px 16px rgba(224,122,143,.35)}
 .big.stop{background:linear-gradient(135deg,#6bb38a,#4f9a77)}
+/* Pause-Button (orange), steht über dem Beenden-Button */
+.big.pause{background:linear-gradient(135deg,#f0b46a,#e39a4a);margin-bottom:12px;box-shadow:0 6px 16px rgba(227,154,74,.35)}
 /* Umschalter "Links / Rechts" vor dem Start */
 .seg{display:flex;background:var(--bg);border-radius:14px;padding:4px;margin:0 0 16px}
 .seg button{flex:1;padding:10px;border-radius:11px;background:transparent;color:var(--mut);font-weight:600}
@@ -85,7 +87,7 @@ td .x{background:none;color:var(--mut);font-size:18px;padding:0 4px}
   <div class="wrap"><table><thead><tr><th>Datum</th><th>Start</th><th>Ende</th><th>Dauer</th><th>L / R</th><th></th></tr></thead><tbody id="hist"></tbody></table></div>
 </div>
 
-<p class="ver">Version 3</p>
+<p class="ver">Version 4</p>
 
 <script>
 /* ===== Speicher =====
@@ -122,7 +124,8 @@ function ago(){var el=$('ago');if(!S.hist.length){el.style.display='none';return
 /* ===== Verbrauchte Zeit einer Seite =====
    Gespeicherte Zeit + (falls diese Seite gerade läuft) die Zeit seit dem letzten Wechsel.
    Weil mit Zeitstempeln gerechnet wird, läuft der Timer auch bei gesperrtem Display korrekt weiter. */
-function spent(side){var s=S.sess,e=s.el[side];if(s.act===side)e+=Date.now()-s.since;return e}
+// Bei Pause (s.paused) läuft keine Seite, dann wird nur die gespeicherte Zeit gezählt
+function spent(side){var s=S.sess,e=s.el[side];if(s.act===side&&!s.paused)e+=Date.now()-s.since;return e}
 
 /* ===== Signalton, wenn die Zeit einer Seite um ist ===== */
 function beep(){try{var a=new (window.AudioContext||window.webkitAudioContext)(),o=a.createOscillator(),g=a.createGain();o.connect(g);g.connect(a.destination);o.frequency.value=880;g.gain.value=.25;o.start();o.stop(a.currentTime+.5)}catch(e){}}
@@ -136,7 +139,7 @@ function ring(side){
   '<svg viewBox="0 0 120 120"><circle cx="60" cy="60" r="52" fill="none" stroke="var(--ln)" stroke-width="10"/>'+   // grauer Hintergrundkreis
   '<circle cx="60" cy="60" r="52" fill="none" stroke="'+(over?'var(--ok)':'var(--ac)')+'" stroke-width="10" stroke-linecap="round" stroke-dasharray="'+C+'" stroke-dashoffset="'+(C*(1-p))+'" transform="rotate(-90 60 60)"/>'+ // farbiger Fortschrittskreis
   '<text x="60" y="68" text-anchor="middle" font-size="22" font-weight="700" fill="var(--ink)">'+(over?'+':'')+mmss(left)+'</text></svg>'+  // Restzeit in der Mitte, "+" wenn überzogen
-  '<div class="s">'+(act?'läuft …':over?'fertig ✓':'tippen zum Wechseln')+'</div></div>';
+  '<div class="s">'+(act?(s.paused?'pausiert ⏸':'läuft …'):over?'fertig ✓':'tippen zum Wechseln')+'</div></div>';
 }
 
 /* ===== Gesamte Anzeige neu zeichnen ===== */
@@ -154,6 +157,8 @@ function render(){
     m.innerHTML='<p class="info">Gestartet um <b>'+hm(s.start)+'</b> · '+mmss(spent('L')+spent('R'))+' gesamt</p>'+
     '<div class="rings">'+ring('L')+ring('R')+'</div>'+
     (done?'<p class="info" style="color:var(--ac);font-weight:600">Zeit für '+NAME[s.act]+' ist um – Seite wechseln?</p>':'')+
+    // Pause-Button: hält die Zeit an (z. B. beim Seitenwechsel), erneuter Tipp läuft weiter
+    '<button class="big pause" id="pause">'+(s.paused?'▶ Weiter':'⏸ Pause (Seitenwechsel)')+'</button>'+
     '<button class="big stop" id="end">■ Stillen beenden</button>';
     // Ton und Vibration genau einmal pro Seite abspielen (Vibration geht auf dem iPhone-Safari nicht)
     if(done&&!alerted[s.start+s.act]){alerted[s.start+s.act]=1;beep();try{navigator.vibrate&&navigator.vibrate(300)}catch(e){}}
@@ -174,9 +179,11 @@ document.addEventListener('click',function(ev){
   // Seite für den Beginn wählen (Links/Rechts)
   if(t.dataset&&t.dataset.f){S.first=t.dataset.f;render();return}
   // Tipp auf einen Ring: Seite wechseln und bisherige Zeit der alten Seite festhalten
-  if(t.classList.contains('ring')&&S.sess){var n=t.dataset.side,s=S.sess;if(s.act!==n){s.el[s.act]+=Date.now()-s.since;s.act=n;s.since=Date.now();save();render()}return}
+  if(t.classList.contains('ring')&&S.sess){var n=t.dataset.side,s=S.sess;if(s.act!==n){if(!s.paused){s.el[s.act]+=Date.now()-s.since;s.since=Date.now()}s.act=n;save();render()}   // bei Pause nur die Seite vormerken, Zeit läuft erst nach "Weiter"return}
+  // Pause / Weiter: bei Pause die bisherige Zeit der aktiven Seite festhalten, bei Weiter neu starten
+  if(t.id==='pause'){var s=S.sess;if(s.paused){s.since=Date.now();s.paused=false}else{s.el[s.act]+=Date.now()-s.since;s.paused=true}save();render();return}
   // Beenden: Eintrag vorne in die Historie einfügen, nächste Startseite umdrehen
-  if(t.id==='end'){var s=S.sess;s.el[s.act]+=Date.now()-s.since;
+  if(t.id==='end'){var s=S.sess;if(!s.paused)s.el[s.act]+=Date.now()-s.since;   // bei Pause ist die Zeit schon gespeichert
     S.hist.unshift({start:s.start,end:Date.now(),l:s.el.L,r:s.el.R,first:s.first});S.first=s.first==='L'?'R':'L';S.sess=null;save();render();return}
   // Dauer pro Seite ändern (1 bis 60 Minuten)
   if(t.id==='dm'){S.dur=Math.max(1,S.dur-1);save();render();return}
