@@ -61,11 +61,14 @@ td .x{background:none;color:var(--mut);font-size:18px;padding:0 4px}
 .ago b{display:block;font-size:26px;color:var(--ac);font-variant-numeric:tabular-nums}
 .ago span{display:block;font-size:13px;color:var(--mut)}
 /* Kleine Versionsangabe ganz unten, damit man sieht, ob die neue Datei geladen ist */
+.st-ok{color:var(--ok)}
+.inp{width:100%;padding:14px;border-radius:14px;border:1px solid var(--ln);background:var(--bg);color:var(--ink);font:inherit;margin:0 0 12px}
+.lnk{background:none;color:var(--mut);text-decoration:underline;font-size:12px;margin-top:6px}
 .ver{text-align:center;font-size:12px;color:var(--mut);margin:8px 0 0}
 </style>
 </head>
 <body>
-<h1>🤱 Stillen <small id="today"></small></h1>
+<h1>🤱 Stillen <small><span id="st"></span> · <span id="today"></span></small></h1>
 
 <!-- Zeit seit dem Start des letzten Stillens (wird per JavaScript gefüllt) -->
 <div class="ago" id="ago"></div>
@@ -87,115 +90,130 @@ td .x{background:none;color:var(--mut);font-size:18px;padding:0 4px}
   <div class="wrap"><table><thead><tr><th>Datum</th><th>Start</th><th>Ende</th><th>Dauer</th><th>L / R</th><th></th></tr></thead><tbody id="hist"></tbody></table></div>
 </div>
 
-<p class="ver">Version 4</p>
+<p class="ver">Version 5 · <button class="lnk" id="cchg">Familiencode ändern</button></p>
 
 <script>
-/* ===== Speicher =====
-   Alle Daten liegen im Browser des iPhones (localStorage), nicht auf einem Server.
-   S.dur   = Dauer pro Seite in Minuten
-   S.hist  = Liste fertiger Stillmahlzeiten, die neueste steht vorne
-   S.sess  = laufende Mahlzeit (oder null, wenn gerade nicht gestillt wird)
-   S.first = Seite, mit der als Nächstes begonnen wird ('L' oder 'R') */
-var K='stillen_v1', S={dur:10,hist:[],sess:null,first:'L'};
-try{var raw=localStorage.getItem(K);if(raw){S=Object.assign(S,JSON.parse(raw))}}catch(e){}   // gespeicherte Daten laden
-function save(){try{localStorage.setItem(K,JSON.stringify(S))}catch(e){}}                     // Daten speichern
+/* ===== Gemeinsamer Speicher (Firebase Realtime Database, per REST) =====
+   Beide Handys lesen/schreiben unter /stillen/<Familiencode>. Der Code wird nur lokal im Browser gemerkt. */
+var BASE='https://still-tracker-3b338-default-rtdb.europe-west1.firebasedatabase.app';
+var code=''; try{code=localStorage.getItem('stillen_code')||''}catch(e){}
+var S={dur:10,hist:[],sess:null};                       // dur = Minuten pro Seite, hist = fertige Mahlzeiten (neueste vorne), sess = laufendes Stillen oder null
+try{var c=JSON.parse(localStorage.getItem('stillen_cache')||'null');if(c)S=Object.assign(S,c)}catch(e){}  // letzter Stand, falls offline
+var pick=null, ver=0, pend=[], flushing=false, lastJSON='', imported=false;   // pick = Wahl der Startseite, ver zählt lokale Änderungen, pend = noch nicht gesendete Schreibvorgänge
+function cacheSave(){try{localStorage.setItem('stillen_cache',JSON.stringify(S))}catch(e){}}
+function first(){return pick||(S.hist.length?(S.hist[0].first==='L'?'R':'L'):'L')}   // Startseite: Gegenseite vom letzten Mal
+
+/* ===== Senden: jede Änderung geht in eine Warteschlange und wird per PUT gespeichert (null löscht) ===== */
+function url(p){return BASE+'/stillen/'+code+p+'.json'}
+function send(p,body){ver++;pend.push({p:p,b:body});cacheSave();flush()}
+function flush(){if(flushing||!pend.length||!code)return;flushing=true;var w=pend[0];
+  fetch(url(w.p),{method:'PUT',body:JSON.stringify(w.b)}).then(function(r){if(!r.ok)throw 0;pend.shift();flushing=false;online(true);flush()}).catch(function(){flushing=false;online(false)})}
+function online(ok){var e=$('st');e.textContent=ok?'● online':'○ offline';e.className=ok?'st-ok':''}
+
+/* ===== Lesen: alle 3 Sekunden den gemeinsamen Stand holen ===== */
+function poll(){if(!code)return;if(pend.length){flush();return}
+  var v=ver;
+  fetch(url('')).then(function(r){if(!r.ok)throw 0;return r.json()}).then(function(d){
+    online(true);
+    if(v!==ver||pend.length)return;                    // wurde inzwischen lokal etwas geändert: alten Stand verwerfen
+    d=d||{};importOld();apply(d)}).catch(function(){online(false)})}
+function apply(d){var j=JSON.stringify(d);if(j===lastJSON)return;lastJSON=j;     // nur neu zeichnen, wenn sich etwas geändert hat
+  S.dur=d.dur||10;S.sess=d.sess||null;
+  S.hist=Object.keys(d.hist||{}).map(function(k){return d.hist[k]}).sort(function(a,b){return b.start-a.start});
+  cacheSave();render()}
+
+/* ===== Einmaliger Import der alten Historie dieses Handys (Schlüssel = Startzeit, daher keine Doppelten) ===== */
+function importOld(){if(imported)return;imported=true;
+  try{if(localStorage.getItem('stillen_imported'))return;
+    var o=JSON.parse(localStorage.getItem('stillen_v1')||'null');
+    if(o&&o.hist&&o.hist.length){o.hist.forEach(function(e){send('/hist/'+e.start,e)})}
+    localStorage.setItem('stillen_imported','1')}catch(e){}}
 
 /* ===== Kleine Hilfsfunktionen ===== */
-var $=function(i){return document.getElementById(i)};                                         // Element per ID holen
-var pad=function(n){return String(n).padStart(2,'0')};                                        // 5 -> "05"
+var $=function(i){return document.getElementById(i)};
+var pad=function(n){return String(n).padStart(2,'0')};
 var hm=function(t){var d=new Date(t);return pad(d.getHours())+':'+pad(d.getMinutes())};       // Uhrzeit "14:30"
 var dt=function(t){var d=new Date(t);return pad(d.getDate())+'.'+pad(d.getMonth()+1)+'.'+String(d.getFullYear()).slice(2)}; // Datum "29.11.26"
-var mmss=function(ms){var s=Math.round(Math.abs(ms)/1000);return pad(Math.floor(s/60))+':'+pad(s%60)}; // Millisekunden -> "09:30"
-var mins=function(ms){return Math.round(ms/60000)};                                           // Millisekunden -> ganze Minuten
-var NAME={L:'Links',R:'Rechts'}, C=2*Math.PI*52, alerted={};                                  // C = Umfang des Rings, alerted merkt sich schon gespielte Töne
+var mmss=function(ms){var s=Math.round(Math.abs(ms)/1000);return pad(Math.floor(s/60))+':'+pad(s%60)};
+var mins=function(ms){return Math.round(ms/60000)};
+var NAME={L:'Links',R:'Rechts'}, C=2*Math.PI*52, alerted={};
 
-// Nächste Mahlzeit beginnt mit der Seite, die beim letzten Mal NICHT zuerst dran war
-if(S.hist.length){S.first=S.hist[0].first==='L'?'R':'L'}
-
-/* ===== Anzeige "Letztes Stillen begonnen vor ..." =====
-   Rechnet vom START des letzten Stillens aus.
-   Läuft gerade ein Stillen, wird der Abstand bis zu dessen Start angezeigt (bleibt dann fest). */
-function ago(){var el=$('ago');if(!S.hist.length){el.style.display='none';return}             // ohne Eintrag: Karte ausblenden
+/* ===== "Letztes Stillen begonnen vor ..." (vom Start des letzten Stillens aus) ===== */
+function ago(){var el=$('ago');if(!code||!S.hist.length){el.style.display='none';return}
   var l=S.hist[0],ref=S.sess?S.sess.start:Date.now(),ms=Math.max(0,ref-l.start),m=Math.floor(ms/60000),h=Math.floor(m/60);
-  var t=m<1?'unter 1 Min':h<1?m+' Min':h+' Std '+pad(m%60)+' Min';                            // Text: "35 Min" oder "2 Std 15 Min"
+  var t=m<1?'unter 1 Min':h<1?m+' Min':h+' Std '+pad(m%60)+' Min';
   el.style.display='block';
   el.innerHTML='<span>'+(S.sess?'Abstand zum letzten Stillen':'Letztes Stillen begonnen vor')+'</span><b>'+t+'</b><span>Start um '+hm(l.start)+' Uhr</span>'}
 
-/* ===== Verbrauchte Zeit einer Seite =====
-   Gespeicherte Zeit + (falls diese Seite gerade läuft) die Zeit seit dem letzten Wechsel.
-   Weil mit Zeitstempeln gerechnet wird, läuft der Timer auch bei gesperrtem Display korrekt weiter. */
-// Bei Pause (s.paused) läuft keine Seite, dann wird nur die gespeicherte Zeit gezählt
-function spent(side){var s=S.sess,e=s.el[side];if(s.act===side&&!s.paused)e+=Date.now()-s.since;return e}
-
-/* ===== Signalton, wenn die Zeit einer Seite um ist ===== */
+/* ===== Verbrauchte Zeit einer Seite (bei Pause zählt nur die gespeicherte Zeit) ===== */
+function spent(side){var s=S.sess,e=s.el[side]||0;if(s.act===side&&!s.paused)e+=Date.now()-s.since;return e}
 function beep(){try{var a=new (window.AudioContext||window.webkitAudioContext)(),o=a.createOscillator(),g=a.createGain();o.connect(g);g.connect(a.destination);o.frequency.value=880;g.gain.value=.25;o.start();o.stop(a.currentTime+.5)}catch(e){}}
 
-/* ===== Ein Countdown-Ring für eine Seite (Links oder Rechts) ===== */
+/* ===== Ein Countdown-Ring für eine Seite ===== */
 function ring(side){
-  var s=S.sess,tot=S.dur*60000,left=tot-spent(side),p=Math.max(0,Math.min(1,left/tot));     // left = Restzeit, p = Anteil 0..1 für den Kreis
-  var act=s.act===side,over=left<=0;                                                          // act = läuft gerade, over = Zeit überschritten
+  var s=S.sess,tot=S.dur*60000,left=tot-spent(side),p=Math.max(0,Math.min(1,left/tot));
+  var act=s.act===side,over=left<=0;
   return '<div class="ring'+(act?' act':'')+(over?' over':'')+'" data-side="'+side+'">'+
   '<div class="lbl" style="margin-bottom:4px">'+NAME[side]+'</div>'+
-  '<svg viewBox="0 0 120 120"><circle cx="60" cy="60" r="52" fill="none" stroke="var(--ln)" stroke-width="10"/>'+   // grauer Hintergrundkreis
-  '<circle cx="60" cy="60" r="52" fill="none" stroke="'+(over?'var(--ok)':'var(--ac)')+'" stroke-width="10" stroke-linecap="round" stroke-dasharray="'+C+'" stroke-dashoffset="'+(C*(1-p))+'" transform="rotate(-90 60 60)"/>'+ // farbiger Fortschrittskreis
-  '<text x="60" y="68" text-anchor="middle" font-size="22" font-weight="700" fill="var(--ink)">'+(over?'+':'')+mmss(left)+'</text></svg>'+  // Restzeit in der Mitte, "+" wenn überzogen
+  '<svg viewBox="0 0 120 120"><circle cx="60" cy="60" r="52" fill="none" stroke="var(--ln)" stroke-width="10"/>'+
+  '<circle cx="60" cy="60" r="52" fill="none" stroke="'+(over?'var(--ok)':'var(--ac)')+'" stroke-width="10" stroke-linecap="round" stroke-dasharray="'+C+'" stroke-dashoffset="'+(C*(1-p))+'" transform="rotate(-90 60 60)"/>'+
+  '<text x="60" y="68" text-anchor="middle" font-size="22" font-weight="700" fill="var(--ink)">'+(over?'+':'')+mmss(left)+'</text></svg>'+
   '<div class="s">'+(act?(s.paused?'pausiert ⏸':'läuft …'):over?'fertig ✓':'tippen zum Wechseln')+'</div></div>';
 }
 
-/* ===== Gesamte Anzeige neu zeichnen ===== */
+/* ===== Gesamte Anzeige zeichnen ===== */
 function render(){
   var m=$('main'),s=S.sess;
-  $('today').textContent=dt(Date.now());                                                      // heutiges Datum oben rechts
-  $('dv').textContent=S.dur+' Min';                                                           // eingestellte Dauer anzeigen
+  $('today').textContent=dt(Date.now());
+  if(!code){   // Ersteinrichtung: Familiencode abfragen
+    m.innerHTML='<p class="lbl">Familiencode</p><p class="info" style="text-align:left">Beide Handys geben denselben geheimen Code ein (mind. 8 Zeichen, nur Buchstaben, Zahlen, - und _).</p><input class="inp" id="cin" autocapitalize="off" autocorrect="off" placeholder="z. B. mein-geheimer-code"><button class="big" id="csave">Verbinden</button>';
+    ago();return}
+  $('dv').textContent=S.dur+' Min';
   if(!s){
-    // Kein Stillen aktiv: Seitenwahl und Startbutton zeigen
-    m.innerHTML='<p class="lbl">Beginnen mit</p><div class="seg"><button data-f="L" class="'+(S.first==='L'?'on':'')+'">Links</button><button data-f="R" class="'+(S.first==='R'?'on':'')+'">Rechts</button></div>'+
+    m.innerHTML='<p class="lbl">Beginnen mit</p><div class="seg"><button data-f="L" class="'+(first()==='L'?'on':'')+'">Links</button><button data-f="R" class="'+(first()==='R'?'on':'')+'">Rechts</button></div>'+
     '<button class="big" id="go">▶ Stillen starten</button>';
   }else{
-    // Stillen läuft: Startzeit, beide Ringe und Beenden-Button zeigen
-    var done=(spent(s.act)>=S.dur*60000);                                                     // Zeit der aktiven Seite um?
+    var done=(spent(s.act)>=S.dur*60000);
     m.innerHTML='<p class="info">Gestartet um <b>'+hm(s.start)+'</b> · '+mmss(spent('L')+spent('R'))+' gesamt</p>'+
     '<div class="rings">'+ring('L')+ring('R')+'</div>'+
     (done?'<p class="info" style="color:var(--ac);font-weight:600">Zeit für '+NAME[s.act]+' ist um – Seite wechseln?</p>':'')+
-    // Pause-Button: hält die Zeit an (z. B. beim Seitenwechsel), erneuter Tipp läuft weiter
     '<button class="big pause" id="pause">'+(s.paused?'▶ Weiter':'⏸ Pause (Seitenwechsel)')+'</button>'+
     '<button class="big stop" id="end">■ Stillen beenden</button>';
-    // Ton und Vibration genau einmal pro Seite abspielen (Vibration geht auf dem iPhone-Safari nicht)
-    if(done&&!alerted[s.start+s.act]){alerted[s.start+s.act]=1;beep();try{navigator.vibrate&&navigator.vibrate(300)}catch(e){}}
+    if(done&&!s.paused&&!alerted[s.start+s.act]){alerted[s.start+s.act]=1;beep()}   // Ton einmal pro Seite
   }
-  // Historien-Tabelle füllen
-  var h=$('hist');
-  h.innerHTML=S.hist.length?S.hist.map(function(e,i){
+  $('hist').innerHTML=S.hist.length?S.hist.map(function(e,i){
     return '<tr><td>'+dt(e.start)+'</td><td>'+hm(e.start)+'</td><td>'+hm(e.end)+'</td><td>'+mins(e.l+e.r)+' Min</td><td>'+mins(e.l)+' / '+mins(e.r)+'</td><td><button class="x" data-del="'+i+'" aria-label="löschen">×</button></td></tr>'}).join(''):
     '<tr><td colspan="6" class="empty">Noch keine Einträge</td></tr>';
-  ago();                                                                                      // Karte "Letztes Stillen" aktualisieren
+  ago();
 }
 
-/* ===== Alle Klicks an einer Stelle behandeln ===== */
+/* ===== Klicks: lokal ändern, sofort anzeigen und an die Datenbank senden ===== */
 document.addEventListener('click',function(ev){
   var t=ev.target.closest('button,.ring');if(!t)return;
-  // Start: neue Mahlzeit anlegen, Zeitstempel der Startzeit merken
-  if(t.id==='go'){S.sess={start:Date.now(),act:S.first,since:Date.now(),el:{L:0,R:0},first:S.first};save();render();return}
-  // Seite für den Beginn wählen (Links/Rechts)
-  if(t.dataset&&t.dataset.f){S.first=t.dataset.f;render();return}
-  // Tipp auf einen Ring: Seite wechseln und bisherige Zeit der alten Seite festhalten
-  if(t.classList.contains('ring')&&S.sess){var n=t.dataset.side,s=S.sess;if(s.act!==n){if(!s.paused){s.el[s.act]+=Date.now()-s.since;s.since=Date.now()}s.act=n;save();render()}   // bei Pause nur die Seite vormerken, Zeit läuft erst nach "Weiter"return}
-  // Pause / Weiter: bei Pause die bisherige Zeit der aktiven Seite festhalten, bei Weiter neu starten
-  if(t.id==='pause'){var s=S.sess;if(s.paused){s.since=Date.now();s.paused=false}else{s.el[s.act]+=Date.now()-s.since;s.paused=true}save();render();return}
-  // Beenden: Eintrag vorne in die Historie einfügen, nächste Startseite umdrehen
-  if(t.id==='end'){var s=S.sess;if(!s.paused)s.el[s.act]+=Date.now()-s.since;   // bei Pause ist die Zeit schon gespeichert
-    S.hist.unshift({start:s.start,end:Date.now(),l:s.el.L,r:s.el.R,first:s.first});S.first=s.first==='L'?'R':'L';S.sess=null;save();render();return}
-  // Dauer pro Seite ändern (1 bis 60 Minuten)
-  if(t.id==='dm'){S.dur=Math.max(1,S.dur-1);save();render();return}
-  if(t.id==='dp'){S.dur=Math.min(60,S.dur+1);save();render();return}
-  // Eintrag löschen (mit Rückfrage)
-  if(t.dataset&&t.dataset.del!==undefined){if(confirm('Eintrag löschen?')){S.hist.splice(+t.dataset.del,1);save();render()}}
+  if(t.id==='csave'){var v=$('cin').value.trim().toLowerCase();   // Code speichern
+    if(!/^[a-z0-9_-]{8,}$/.test(v)){alert('Bitte mind. 8 Zeichen: Buchstaben, Zahlen, - oder _');return}
+    code=v;try{localStorage.setItem('stillen_code',v)}catch(e){}lastJSON='';render();poll();return}
+  if(t.id==='cchg'){var n=prompt('Neuer Familiencode (mind. 8 Zeichen):',code);   // Code ändern
+    if(n&&/^[a-z0-9_-]{8,}$/.test(n.trim().toLowerCase())){code=n.trim().toLowerCase();try{localStorage.setItem('stillen_code',code)}catch(e){}pend=[];lastJSON='';S={dur:10,hist:[],sess:null};render();poll()}return}
+  if(!code)return;
+  if(t.id==='go'){var f=first();pick=null;S.sess={start:Date.now(),act:f,since:Date.now(),el:{L:0,R:0},first:f,paused:false};send('/sess',S.sess);render();return}   // Start
+  if(t.dataset&&t.dataset.f){pick=t.dataset.f;render();return}                      // Startseite wählen
+  if(t.classList.contains('ring')&&S.sess){var n2=t.dataset.side,s=S.sess;          // Seite wechseln
+    if(s.act!==n2){if(!s.paused){s.el[s.act]+=Date.now()-s.since;s.since=Date.now()}s.act=n2;send('/sess',s);render()}return}
+  if(t.id==='pause'){var s=S.sess;                                                   // Pause / Weiter
+    if(s.paused){s.since=Date.now();s.paused=false}else{s.el[s.act]+=Date.now()-s.since;s.paused=true}
+    send('/sess',s);render();return}
+  if(t.id==='end'){var s=S.sess;if(!s.paused)s.el[s.act]+=Date.now()-s.since;        // Beenden: Eintrag speichern, laufendes Stillen löschen
+    var e={start:s.start,end:Date.now(),l:s.el.L,r:s.el.R,first:s.first};
+    S.hist.unshift(e);S.sess=null;send('/hist/'+e.start,e);send('/sess',null);render();return}
+  if(t.id==='dm'||t.id==='dp'){S.dur=Math.max(1,Math.min(60,S.dur+(t.id==='dp'?1:-1)));send('/dur',S.dur);render();return}   // Dauer pro Seite
+  if(t.dataset&&t.dataset.del!==undefined){var d=S.hist[+t.dataset.del];            // Eintrag löschen
+    if(d&&confirm('Eintrag löschen?')){S.hist.splice(+t.dataset.del,1);send('/hist/'+d.start,null);render()}}
 });
 
-/* ===== Jede Sekunde aktualisieren =====
-   Beim Stillen wird alles neu gezeichnet, sonst nur die Karte "Letztes Stillen". */
-setInterval(function(){if(S.sess)render();else ago()},1000);
-render();   // erste Anzeige beim Öffnen der Seite
+setInterval(function(){if(S.sess)render();else ago()},1000);   // Anzeige jede Sekunde
+setInterval(poll,3000);                                         // gemeinsamen Stand alle 3 Sekunden holen
+render();poll();
 </script>
 </body>
 </html>
