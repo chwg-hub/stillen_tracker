@@ -64,6 +64,8 @@ td .x{background:none;color:var(--mut);font-size:18px;padding:0 4px}
 .st-ok{color:var(--ok)}
 .inp{width:100%;padding:14px;border-radius:14px;border:1px solid var(--ln);background:var(--bg);color:var(--ink);font:inherit;margin:0 0 12px}
 .lnk{background:none;color:var(--mut);text-decoration:underline;font-size:12px;margin-top:6px}
+/* Nur-Lesen-Ansicht: alles mit Klasse "noro" wird ausgeblendet */
+.ro .noro{display:none}
 .ver{text-align:center;font-size:12px;color:var(--mut);margin:8px 0 0}
 </style>
 </head>
@@ -77,7 +79,7 @@ td .x{background:none;color:var(--mut);font-size:18px;padding:0 4px}
 <div class="card" id="main"></div>
 
 <!-- Einstellung: Dauer pro Brustseite in Minuten -->
-<div class="card">
+<div class="card noro">
   <div class="set">
     <div><div style="font-weight:600">Dauer pro Seite</div><div class="lbl" style="margin:0;text-transform:none;letter-spacing:0">einstellbar</div></div>
     <div class="step"><button id="dm" aria-label="weniger">−</button><b id="dv"></b><button id="dp" aria-label="mehr">+</button></div>
@@ -90,11 +92,13 @@ td .x{background:none;color:var(--mut);font-size:18px;padding:0 4px}
   <div class="wrap"><table><thead><tr><th>Datum</th><th>Start</th><th>Ende</th><th>Dauer</th><th>L / R</th><th></th></tr></thead><tbody id="hist"></tbody></table></div>
 </div>
 
-<p class="ver">Version 5 · <button class="lnk" id="cchg">Familiencode ändern</button></p>
+<p class="ver">Version 6 · <button class="lnk" id="cchg">Familiencode ändern</button></p>
 
 <script>
 /* ===== Gemeinsamer Speicher (Firebase Realtime Database, per REST) =====
    Beide Handys lesen/schreiben unter /stillen/<Familiencode>. Der Code wird nur lokal im Browser gemerkt. */
+/* Ansicht ohne Bedienknöpfe: Adresse mit ?ansicht=lesen öffnen */
+var RO=/[?&]ansicht=lesen/.test(location.search);if(RO)document.body.className='ro';
 var BASE='https://still-tracker-3b338-default-rtdb.europe-west1.firebasedatabase.app';
 var code=''; try{code=localStorage.getItem('stillen_code')||''}catch(e){}
 var S={dur:10,hist:[],sess:null};                       // dur = Minuten pro Seite, hist = fertige Mahlzeiten (neueste vorne), sess = laufendes Stillen oder null
@@ -158,7 +162,7 @@ function ring(side){
   '<svg viewBox="0 0 120 120"><circle cx="60" cy="60" r="52" fill="none" stroke="var(--ln)" stroke-width="10"/>'+
   '<circle cx="60" cy="60" r="52" fill="none" stroke="'+(over?'var(--ok)':'var(--ac)')+'" stroke-width="10" stroke-linecap="round" stroke-dasharray="'+C+'" stroke-dashoffset="'+(C*(1-p))+'" transform="rotate(-90 60 60)"/>'+
   '<text x="60" y="68" text-anchor="middle" font-size="22" font-weight="700" fill="var(--ink)">'+(over?'+':'')+mmss(left)+'</text></svg>'+
-  '<div class="s">'+(act?(s.paused?'pausiert ⏸':'läuft …'):over?'fertig ✓':'tippen zum Wechseln')+'</div></div>';
+  '<div class="s">'+(act?(s.paused?'pausiert ⏸':'läuft …'):over?'fertig ✓':(RO?'':'tippen zum Wechseln'))+'</div></div>';
 }
 
 /* ===== Gesamte Anzeige zeichnen ===== */
@@ -170,19 +174,19 @@ function render(){
     ago();return}
   $('dv').textContent=S.dur+' Min';
   if(!s){
-    m.innerHTML='<p class="lbl">Beginnen mit</p><div class="seg"><button data-f="L" class="'+(first()==='L'?'on':'')+'">Links</button><button data-f="R" class="'+(first()==='R'?'on':'')+'">Rechts</button></div>'+
+    if(RO){m.innerHTML='<p class="info" style="margin:0">Gerade wird nicht gestillt.</p>'}else m.innerHTML='<p class="lbl">Beginnen mit</p><div class="seg"><button data-f="L" class="'+(first()==='L'?'on':'')+'">Links</button><button data-f="R" class="'+(first()==='R'?'on':'')+'">Rechts</button></div>'+
     '<button class="big" id="go">▶ Stillen starten</button>';
   }else{
     var done=(spent(s.act)>=S.dur*60000);
     m.innerHTML='<p class="info">Gestartet um <b>'+hm(s.start)+'</b> · '+mmss(spent('L')+spent('R'))+' gesamt</p>'+
     '<div class="rings">'+ring('L')+ring('R')+'</div>'+
     (done?'<p class="info" style="color:var(--ac);font-weight:600">Zeit für '+NAME[s.act]+' ist um – Seite wechseln?</p>':'')+
-    '<button class="big pause" id="pause">'+(s.paused?'▶ Weiter':'⏸ Pause (Seitenwechsel)')+'</button>'+
-    '<button class="big stop" id="end">■ Stillen beenden</button>';
+    (RO?'':'<button class="big pause" id="pause">'+(s.paused?'▶ Weiter':'⏸ Pause (Seitenwechsel)')+'</button>'+
+    '<button class="big stop" id="end">■ Stillen beenden</button>');
     if(done&&!s.paused&&!alerted[s.start+s.act]){alerted[s.start+s.act]=1;beep()}   // Ton einmal pro Seite
   }
   $('hist').innerHTML=S.hist.length?S.hist.map(function(e,i){
-    return '<tr><td>'+dt(e.start)+'</td><td>'+hm(e.start)+'</td><td>'+hm(e.end)+'</td><td>'+mins(e.l+e.r)+' Min</td><td>'+mins(e.l)+' / '+mins(e.r)+'</td><td><button class="x" data-del="'+i+'" aria-label="löschen">×</button></td></tr>'}).join(''):
+    return '<tr><td>'+dt(e.start)+'</td><td>'+hm(e.start)+'</td><td>'+hm(e.end)+'</td><td>'+mins(e.l+e.r)+' Min</td><td>'+mins(e.l)+' / '+mins(e.r)+'</td><td class="noro"><button class="x" data-del="'+i+'" aria-label="löschen">×</button></td></tr>'}).join(''):
     '<tr><td colspan="6" class="empty">Noch keine Einträge</td></tr>';
   ago();
 }
@@ -195,7 +199,7 @@ document.addEventListener('click',function(ev){
     code=v;try{localStorage.setItem('stillen_code',v)}catch(e){}lastJSON='';render();poll();return}
   if(t.id==='cchg'){var n=prompt('Neuer Familiencode (mind. 8 Zeichen):',code);   // Code ändern
     if(n&&/^[a-z0-9_-]{8,}$/.test(n.trim().toLowerCase())){code=n.trim().toLowerCase();try{localStorage.setItem('stillen_code',code)}catch(e){}pend=[];lastJSON='';S={dur:10,hist:[],sess:null};render();poll()}return}
-  if(!code)return;
+  if(!code||RO)return;   // in der Nur-Lesen-Ansicht sind keine Aktionen erlaubt
   if(t.id==='go'){var f=first();pick=null;S.sess={start:Date.now(),act:f,since:Date.now(),el:{L:0,R:0},first:f,paused:false};send('/sess',S.sess);render();return}   // Start
   if(t.dataset&&t.dataset.f){pick=t.dataset.f;render();return}                      // Startseite wählen
   if(t.classList.contains('ring')&&S.sess){var n2=t.dataset.side,s=S.sess;          // Seite wechseln
