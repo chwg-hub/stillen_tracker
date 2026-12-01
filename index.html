@@ -89,10 +89,10 @@ td .x{background:none;color:var(--mut);font-size:18px;padding:0 4px}
 <!-- Historie als Tabelle (Zeilen werden per JavaScript eingefügt) -->
 <div class="card">
   <p class="lbl">Historie</p>
-  <div class="wrap"><table><thead><tr><th>Datum</th><th>Start</th><th>Ende</th><th>Dauer</th><th>L / R</th><th></th></tr></thead><tbody id="hist"></tbody></table></div>
+  <div class="wrap"><table><thead><tr><th>Datum</th><th>Start</th><th>Ende</th><th>Dauer</th><th>Abstand</th><th>L / R</th><th></th></tr></thead><tbody id="hist"></tbody></table></div>
 </div>
 
-<p class="ver">Version 6 · <button class="lnk" id="cchg">Familiencode ändern</button></p>
+<p class="ver">Version 7 · <button class="lnk" id="cchg">Familiencode ändern</button></p>
 
 <script>
 /* ===== Gemeinsamer Speicher (Firebase Realtime Database, per REST) =====
@@ -140,6 +140,8 @@ var hm=function(t){var d=new Date(t);return pad(d.getHours())+':'+pad(d.getMinut
 var dt=function(t){var d=new Date(t);return pad(d.getDate())+'.'+pad(d.getMonth()+1)+'.'+String(d.getFullYear()).slice(2)}; // Datum "29.11.26"
 var mmss=function(ms){var s=Math.round(Math.abs(ms)/1000);return pad(Math.floor(s/60))+':'+pad(s%60)};
 var mins=function(ms){return Math.round(ms/60000)};
+/* Abstand zwischen dem Start dieser Mahlzeit und dem Start der davor (Liste: neueste zuerst, also ist i+1 die vorherige) */
+function gap(i){var n=S.hist[i+1];if(!n)return '–';var m=Math.round((S.hist[i].start-n.start)/60000),h=Math.floor(m/60);return h<1?m+' Min':h+' Std '+pad(m%60)+' Min'}
 var NAME={L:'Links',R:'Rechts'}, C=2*Math.PI*52, alerted={};
 
 /* ===== "Letztes Stillen begonnen vor ..." (vom Start des letzten Stillens aus) ===== */
@@ -186,8 +188,8 @@ function render(){
     if(done&&!s.paused&&!alerted[s.start+s.act]){alerted[s.start+s.act]=1;beep()}   // Ton einmal pro Seite
   }
   $('hist').innerHTML=S.hist.length?S.hist.map(function(e,i){
-    return '<tr><td>'+dt(e.start)+'</td><td>'+hm(e.start)+'</td><td>'+hm(e.end)+'</td><td>'+mins(e.l+e.r)+' Min</td><td>'+mins(e.l)+' / '+mins(e.r)+'</td><td class="noro"><button class="x" data-del="'+i+'" aria-label="löschen">×</button></td></tr>'}).join(''):
-    '<tr><td colspan="6" class="empty">Noch keine Einträge</td></tr>';
+    return '<tr><td>'+dt(e.start)+'</td><td>'+hm(e.start)+'</td><td>'+hm(e.end)+'</td><td>'+mins(e.l+e.r)+' Min</td><td>'+gap(i)+'</td><td>'+mins(e.l)+' / '+mins(e.r)+'</td><td class="noro"><button class="x" data-del="'+i+'" aria-label="löschen">×</button></td></tr>'}).join(''):
+    '<tr><td colspan="7" class="empty">Noch keine Einträge</td></tr>';
   ago();
 }
 
